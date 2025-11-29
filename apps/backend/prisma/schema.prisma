@@ -1,0 +1,195 @@
+// prisma/schema.prisma
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+model User {
+  id           String    @id @default(uuid()) @db.Uuid
+  email        String    @unique
+  passwordHash String
+  name         String
+  avatarUrl    String?   @db.Text
+  role         String    @default("user")
+  createdAt    DateTime  @default(now()) @db.Timestamptz
+  updatedAt    DateTime  @default(now()) @db.Timestamptz
+
+  projects          Project[]
+  subtitleTemplates SubtitleTemplate[]
+  aiJobs            AiJob[]
+}
+
+model Project {
+  id          String    @id @default(uuid()) @db.Uuid
+  userId      String    @db.Uuid
+  name        String
+  description String?   @db.Text
+  status      String    @default("draft")
+  type        String
+  metadata    Json?
+  createdAt   DateTime  @default(now()) @db.Timestamptz
+  updatedAt   DateTime  @default(now()) @db.Timestamptz
+
+  user            User           @relation(fields: [userId], references: [id])
+  videoSources    VideoSource[]
+  mediaAssets     MediaAsset[]
+  clips           Clip[]
+  subtitleTracks  SubtitleTrack[]
+  storyProject    StoryProject?
+  aiJobs          AiJob[]
+
+  @@index([userId, createdAt])
+}
+
+model VideoSource {
+  id             String    @id @default(uuid()) @db.Uuid
+  projectId      String    @db.Uuid
+  sourceType     String
+  sourceUrl      String?   @db.Text
+  storagePath    String?   @db.Text
+  durationSeconds Int?     
+  resolution     String?   // e.g. "1920x1080"
+  status         String    @default("pending")
+  createdAt      DateTime  @default(now()) @db.Timestamptz
+  updatedAt      DateTime  @default(now()) @db.Timestamptz
+
+  project Project @relation(fields: [projectId], references: [id])
+  clips   Clip[]
+
+  @@index([projectId])
+}
+
+model MediaAsset {
+  id             String    @id @default(uuid()) @db.Uuid
+  projectId      String    @db.Uuid
+  type           String
+  storagePath    String    @db.Text
+  format         String?
+  durationSeconds Int?
+  resolution     String?
+  metadata       Json?
+  createdAt      DateTime  @default(now()) @db.Timestamptz
+
+  project        Project         @relation(fields: [projectId], references: [id])
+  clips          Clip[]
+  subtitleTracks SubtitleTrack[]
+
+  @@index([projectId])
+  @@index([projectId, type])
+}
+
+model Clip {
+  id            String      @id @default(uuid()) @db.Uuid
+  projectId     String      @db.Uuid
+  sourceVideoId String      @db.Uuid
+  mediaAssetId  String?     @db.Uuid
+  title         String?
+  startTime     Int
+  endTime       Int
+  aiScore       Decimal?    @db.Decimal(5, 2)
+  status        String      @default("draft")
+  metadata      Json?
+  createdAt     DateTime    @default(now()) @db.Timestamptz
+  updatedAt     DateTime    @default(now()) @db.Timestamptz
+
+  project       Project     @relation(fields: [projectId], references: [id])
+  sourceVideo   VideoSource @relation(fields: [sourceVideoId], references: [id])
+  mediaAsset    MediaAsset? @relation(fields: [mediaAssetId], references: [id])
+  subtitleTracks SubtitleTrack[]
+
+  @@index([projectId])
+  @@index([sourceVideoId, startTime])
+}
+
+model SubtitleTemplate {
+  id          String    @id @default(uuid()) @db.Uuid
+  userId      String?   @db.Uuid
+  name        String
+  description String?   @db.Text
+  isGlobal    Boolean   @default(false)
+  styleConfig Json
+  createdAt   DateTime  @default(now()) @db.Timestamptz
+  updatedAt   DateTime  @default(now()) @db.Timestamptz
+
+  user   User?             @relation(fields: [userId], references: [id])
+  tracks SubtitleTrack[]
+
+  @@index([userId])
+  @@index([isGlobal])
+}
+
+model SubtitleTrack {
+  id           String           @id @default(uuid()) @db.Uuid
+  projectId    String           @db.Uuid
+  clipId       String?          @db.Uuid
+  mediaAssetId String?          @db.Uuid
+  templateId   String?          @db.Uuid
+  language     String           @default("en")
+  source       String
+  status       String           @default("ready")
+  rawText      String?          @db.Text
+  createdAt    DateTime         @default(now()) @db.Timestamptz
+  updatedAt    DateTime         @default(now()) @db.Timestamptz
+
+  project      Project          @relation(fields: [projectId], references: [id])
+  clip         Clip?            @relation(fields: [clipId], references: [id])
+  mediaAsset   MediaAsset?      @relation(fields: [mediaAssetId], references: [id])
+  template     SubtitleTemplate? @relation(fields: [templateId], references: [id])
+  segments     SubtitleSegment[]
+
+  @@index([projectId])
+  @@index([clipId])
+}
+
+model SubtitleSegment {
+  id         String   @id @default(uuid()) @db.Uuid
+  trackId    String   @db.Uuid
+  startTime  Decimal  @db.Decimal(10, 3)
+  endTime    Decimal  @db.Decimal(10, 3)
+  text       String   @db.Text
+  wordTimings Json?
+  orderIndex Int
+  createdAt  DateTime @default(now()) @db.Timestamptz
+
+  track SubtitleTrack @relation(fields: [trackId], references: [id])
+
+  @@index([trackId, orderIndex])
+  @@index([trackId, startTime])
+}
+
+model StoryProject {
+  id               String    @id @default(uuid()) @db.Uuid
+  projectId        String    @unique @db.Uuid
+  prompt           String    @db.Text
+  generatedOutline Json?
+  scriptText       String?   @db.Text
+  status           String    @default("draft")
+  createdAt        DateTime  @default(now()) @db.Timestamptz
+  updatedAt        DateTime  @default(now()) @db.Timestamptz
+
+  project Project @relation(fields: [projectId], references: [id])
+}
+
+model AiJob {
+  id           String    @id @default(uuid()) @db.Uuid
+  projectId    String    @db.Uuid
+  userId       String    @db.Uuid
+  jobType      String
+  status       String    @default("queued")
+  inputPayload Json?
+  outputPayload Json?
+  errorMessage String?   @db.Text
+  startedAt    DateTime? @db.Timestamptz
+  finishedAt   DateTime? @db.Timestamptz
+  createdAt    DateTime  @default(now()) @db.Timestamptz
+
+  project Project @relation(fields: [projectId], references: [id])
+  user    User    @relation(fields: [userId], references: [id])
+
+  @@index([projectId, jobType])
+  @@index([status, createdAt])
+}
